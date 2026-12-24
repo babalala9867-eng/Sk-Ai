@@ -1,4 +1,4 @@
-name: Build SK AI APK
+name: Build SK AI APK & AAB
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-apk:
+  build-android:
     runs-on: ubuntu-latest
 
     steps:
@@ -40,7 +40,6 @@ jobs:
           fi
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "Downloading Android command-line tools..."
             mkdir -p "$SDK_ROOT/cmdline-tools"
             curl -sSL -o /tmp/cmdline-tools.zip \
               https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
@@ -81,21 +80,49 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Build Debug APK & Debug AAB
+        run: gradle :app:assembleDebug :app:bundleDebug --no-daemon --stacktrace
 
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SK-AI-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 30
+      - name: Prepare Release Artifacts (v1 + v2 + v3 signed APK)
+        shell: bash
+        run: |
+          mkdir -p out_releases
+          BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/37.0.0"
+          "$BUILD_TOOLS/zipalign" -P 16 -f 4 app/build/outputs/apk/debug/app-debug.apk out_releases/SK-AI.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            out_releases/SK-AI.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose out_releases/SK-AI.apk
+          cp app/build/outputs/bundle/debug/app-debug.aab out_releases/SK-AI-debug.aab
 
-      - name: Publish Direct Download APK Release
+      - name: Build Signed Release AAB for Play Console (when secrets are set)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            export KEYSTORE_PATH="$GITHUB_WORKSPACE/my-upload-key.jks"
+            gradle :app:bundleRelease --no-daemon --stacktrace
+            cp app/build/outputs/bundle/release/app-release.aab out_releases/SK-AI-release.aab
+            rm -f "$GITHUB_WORKSPACE/my-upload-key.jks"
+          else
+            echo "Play Console secrets not set; skipping release AAB."
+          fi
+
+      - name: Publish Direct Download APK & AAB Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: sk-ai-latest
-          name: SK AI Android APK
-          body: "پښتو SK AI مرستیال - د مستقیم انسټال لپاره لاندې app-debug.apk فایل ډاونلوډ کړئ."
-          files: app/build/outputs/apk/debug/app-debug.apk
+          name: SK AI Android APK & AAB
+          body: "SK AI direct downloads: SK-AI.apk (v1+v2+v3 signed for mobile testing) and AAB bundle."
+          files: out_releases/*
           make_latest: "true"

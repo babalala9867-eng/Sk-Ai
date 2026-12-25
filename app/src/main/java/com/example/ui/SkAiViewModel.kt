@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -36,6 +37,8 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 private const val TAG = "SkAiViewModel"
+private const val PREFS_NAME = "sk_ai_prefs"
+private const val KEY_PERSONAL_GEMINI = "personal_gemini_api_key"
 
 sealed interface CommandUiState {
     data object Idle : CommandUiState
@@ -102,7 +105,68 @@ class SkAiViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedImageUri = MutableStateFlow<Uri?>(null)
     val selectedImageUri: StateFlow<Uri?> = _selectedImageUri.asStateFlow()
 
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _personalApiKey = MutableStateFlow(prefs.getString(KEY_PERSONAL_GEMINI, "").orEmpty())
+    val personalApiKey: StateFlow<String> = _personalApiKey.asStateFlow()
+
+    private val _showApiKeyDialog = MutableStateFlow(false)
+    val showApiKeyDialog: StateFlow<Boolean> = _showApiKeyDialog.asStateFlow()
+
+    private val _apiKeyIsTesting = MutableStateFlow(false)
+    val apiKeyIsTesting: StateFlow<Boolean> = _apiKeyIsTesting.asStateFlow()
+
+    private val _apiKeyStatusMessage = MutableStateFlow<String?>(null)
+    val apiKeyStatusMessage: StateFlow<String?> = _apiKeyStatusMessage.asStateFlow()
+
+    private val _apiKeyTestSucceeded = MutableStateFlow<Boolean?>(null)
+    val apiKeyTestSucceeded: StateFlow<Boolean?> = _apiKeyTestSucceeded.asStateFlow()
+
     private val sessionContext = mutableListOf<String>()
+
+    fun openApiKeyDialog() {
+        _apiKeyStatusMessage.value = null
+        _apiKeyTestSucceeded.value = null
+        _showApiKeyDialog.value = true
+    }
+
+    fun dismissApiKeyDialog() {
+        _showApiKeyDialog.value = false
+    }
+
+    fun saveAndTestApiKey(rawKey: String) {
+        val clean = rawKey.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            _apiKeyIsTesting.value = true
+            _apiKeyStatusMessage.value = "د Google Gemini سرور سره اتصال ازمایل کېږي..."
+            _apiKeyTestSucceeded.value = null
+            val result = aiService.testPersonalApiKey(clean)
+            _apiKeyIsTesting.value = false
+            result.fold(
+                onSuccess = { msg ->
+                    prefs.edit().putString(KEY_PERSONAL_GEMINI, clean).commit()
+                    _personalApiKey.value = clean
+                    _apiKeyTestSucceeded.value = true
+                    _apiKeyStatusMessage.value = msg
+                    _commandUiState.value = CommandUiState.Idle
+                    _chatUiState.value = ChatUiState.Idle
+                    _feedbackBanner.value = "شخصي Gemini کیلي فعاله شوه ✓"
+                },
+                onFailure = { err ->
+                    _apiKeyTestSucceeded.value = false
+                    _apiKeyStatusMessage.value = "تېروتنه: ${err.localizedMessage ?: "کیلي غلطه ده یا انټرنټ نشته."}"
+                }
+            )
+        }
+    }
+
+    fun clearPersonalApiKey() {
+        prefs.edit().remove(KEY_PERSONAL_GEMINI).commit()
+        _personalApiKey.value = ""
+        _apiKeyStatusMessage.value = "کیلي لیرې شوه. اوس به Firebase AI کارول کېږي."
+        _apiKeyTestSucceeded.value = null
+    }
 
     fun updateCommandInput(text: String) {
         _commandInput.value = text
@@ -161,6 +225,7 @@ class SkAiViewModel(application: Application) : AndroidViewModel(application) {
                     command = enrichedCommand,
                     memories = memories.value,
                     recentContext = sessionContext.toList(),
+                    personalApiKey = _personalApiKey.value,
                 )
 
                 sessionContext.add("User: $command | SK: ${plan.replyPs}")
@@ -180,9 +245,7 @@ class SkAiViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Command planning failed", e)
-                _commandUiState.value = CommandUiState.Error(
-                    e.localizedMessage ?: "د امر پروسس کولو پرمهال ستونزه رامنځته شوه."
-                )
+                _commandUiState.value = CommandUiState.Error(formatAiError(e))
             }
         }
     }
@@ -300,8 +363,11 @@ class SkAiViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
-                val previousHistory = chatMessages.value.takeLast(14).map { msg ->
-                    content(msg.role) { text(msg.text) }
+                val previousHistoryPairs = chatMessages.value.takeLast(14).map { msg ->
+                    msg.role to msg.text
+                }
+                val previousHistory = previousHistoryPairs.map { (role, msgText) ->
+                    content(role) { text(msgText) }
                 }
 
                 repository.addChatMessage(
@@ -318,6 +384,8 @@ class SkAiViewModel(application: Application) : AndroidViewModel(application) {
                     history = previousHistory,
                     memories = memories.value,
                     imageBitmap = bitmap,
+                    personalApiKey = _personalApiKey.value,
+                    historyPairs = previousHistoryPairs,
                     onChunk = { accumulated ->
                         _chatUiState.value = ChatUiState.Streaming(accumulated)
                     }
@@ -339,10 +407,22 @@ class SkAiViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Chat streaming failed", e)
-                _chatUiState.value = ChatUiState.Error(
-                    e.localizedMessage ?: "د AI سره اړیکه ونه شوه."
-                )
+                _chatUiState.value = ChatUiState.Error(formatAiError(e))
             }
+        }
+    }
+
+    private fun formatAiError(e: Exception): String {
+        val raw = e.localizedMessage.orEmpty()
+        return if (
+            raw.contains("App Check", ignoreCase = true) ||
+            raw.contains("403") ||
+            raw.contains("401") ||
+            raw.contains("authentication credential", ignoreCase = true)
+        ) {
+            "د Firebase امنیتي تائید ستونزه ($raw). لاندې «د Gemini کیلي تنظیم» باندې کلیک وکړئ ترڅو خپله وړیا کیلي واچوئ."
+        } else {
+            raw.ifBlank { "د AI سره اړیکه ونه شوه. مهرباني وکړئ بیا هڅه وکړئ." }
         }
     }
 

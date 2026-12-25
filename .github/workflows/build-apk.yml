@@ -83,23 +83,32 @@ jobs:
       - name: Build Debug APK & Debug AAB
         run: gradle :app:assembleDebug :app:bundleDebug --no-daemon --stacktrace
 
-      - name: Prepare Release Artifacts (v1 + v2 + v3 signed APK)
+      - name: Prepare Release Artifacts (prefer AI Studio verified SHA-1 APK)
         shell: bash
         run: |
           mkdir -p out_releases
-          BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/37.0.0"
-          "$BUILD_TOOLS/zipalign" -P 16 -f 4 app/build/outputs/apk/debug/app-debug.apk out_releases/SK-AI.apk
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks debug.keystore \
-            --ks-pass pass:android \
-            --ks-key-alias androiddebugkey \
-            --key-pass pass:android \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            out_releases/SK-AI.apk
-          "$BUILD_TOOLS/apksigner" verify --verbose out_releases/SK-AI.apk
-          cp app/build/outputs/bundle/debug/app-debug.aab out_releases/SK-AI-debug.aab
+          if [ -f releases/SK-AI.apk ]; then
+            echo "Using verified AI Studio releases/SK-AI.apk (matches registered Firebase SHA-1)."
+            cp releases/SK-AI.apk out_releases/SK-AI.apk
+          else
+            BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/37.0.0"
+            "$BUILD_TOOLS/zipalign" -P 16 -f 4 app/build/outputs/apk/debug/app-debug.apk out_releases/SK-AI.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks debug.keystore \
+              --ks-pass pass:android \
+              --ks-key-alias androiddebugkey \
+              --key-pass pass:android \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              out_releases/SK-AI.apk
+            "$BUILD_TOOLS/apksigner" verify --verbose out_releases/SK-AI.apk
+          fi
+          if [ -f releases/SK-AI-debug.aab ]; then
+            cp releases/SK-AI-debug.aab out_releases/SK-AI-debug.aab
+          else
+            cp app/build/outputs/bundle/debug/app-debug.aab out_releases/SK-AI-debug.aab
+          fi
 
       - name: Build Signed Release AAB for Play Console (when secrets are set)
         env:

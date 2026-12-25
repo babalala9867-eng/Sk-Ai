@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,6 +31,9 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -92,6 +96,7 @@ fun ChatScreen(
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val chatState by viewModel.chatUiState.collectAsStateWithLifecycle()
     val selectedImageUri by viewModel.selectedImageUri.collectAsStateWithLifecycle()
+    val personalApiKey by viewModel.personalApiKey.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -132,20 +137,37 @@ fun ChatScreen(
         ) {
             SkTopHeader(
                 titlePs = "د SK AI خبرې",
-                subtitlePs = "پښتو ژباړه، کوډ، ایمیل او انځور تحلیل",
+                subtitlePs = if (personalApiKey.isNotBlank()) {
+                    "شخصي Gemini کیلي فعاله • انځور او کوډ"
+                } else {
+                    "پښتو ژباړه، کوډ، ایمیل او انځور تحلیل"
+                },
                 statusLabel = "Gemini",
                 isActive = chatState is ChatUiState.Streaming || chatState is ChatUiState.Loading,
                 trailing = {
-                    if (messages.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = viewModel::clearChatHistory,
-                            modifier = Modifier.testTag("clear_chat_button"),
+                            onClick = viewModel::openApiKeyDialog,
+                            modifier = Modifier.testTag("chat_api_key_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.DeleteSweep,
-                                contentDescription = "Clear chat history",
-                                tint = TextSecondary,
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = "Configure Gemini API key",
+                                tint = if (personalApiKey.isNotBlank()) SkGold else SkCyanBright,
+                                modifier = Modifier.size(22.dp),
                             )
+                        }
+                        if (messages.isNotEmpty()) {
+                            IconButton(
+                                onClick = viewModel::clearChatHistory,
+                                modifier = Modifier.testTag("clear_chat_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteSweep,
+                                    contentDescription = "Clear chat history",
+                                    tint = TextSecondary,
+                                )
+                            }
                         }
                     }
                 }
@@ -292,12 +314,38 @@ fun ChatScreen(
                                 border = BorderStroke(1.dp, StatusDanger.copy(alpha = 0.5f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(
-                                    text = state.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextPrimary,
+                                Column(
                                     modifier = Modifier.padding(14.dp),
-                                )
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = state.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextPrimary,
+                                    )
+                                    Button(
+                                        onClick = viewModel::openApiKeyDialog,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = SkGold,
+                                            contentColor = ObsidianVoid,
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("chat_error_open_key_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Key,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "د Gemini کیلي تنظیم",
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

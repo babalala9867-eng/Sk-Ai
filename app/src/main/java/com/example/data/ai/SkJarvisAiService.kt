@@ -67,6 +67,10 @@ Core Capabilities (from the SK JARVIS Master Spec):
 
 class SkJarvisAiService {
 
+    private val directClient = DirectGeminiClient()
+
+    suspend fun testPersonalApiKey(apiKey: String): Result<String> = directClient.testApiKey(apiKey)
+
     private val actionPlanSchema = Schema.obj(
         properties = mapOf(
             "replyPs" to Schema.string(
@@ -203,7 +207,16 @@ class SkJarvisAiService {
         command: String,
         memories: List<MemoryEntry>,
         recentContext: List<String> = emptyList(),
+        personalApiKey: String = "",
     ): JarvisPlan {
+        if (personalApiKey.isNotBlank()) {
+            return directClient.planVoiceCommand(
+                apiKey = personalApiKey,
+                command = command,
+                systemInstruction = buildSystemInstructionText(memories),
+                recentContext = recentContext,
+            )
+        }
         val primary = createPlannerModel(PRIMARY_MODEL, ThinkingLevel.LOW, memories)
         val fallback = createPlannerModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, memories)
 
@@ -281,8 +294,23 @@ class SkJarvisAiService {
         history: List<Content>,
         memories: List<MemoryEntry>,
         imageBitmap: Bitmap? = null,
+        personalApiKey: String = "",
+        historyPairs: List<Pair<String, String>> = emptyList(),
         onChunk: (String) -> Unit
     ): String {
+        if (personalApiKey.isNotBlank()) {
+            val reply = directClient.chatReply(
+                apiKey = personalApiKey,
+                userMessage = userMessage,
+                systemInstruction = buildSystemInstructionText(memories),
+                historyPairs = historyPairs,
+                imageBitmap = imageBitmap,
+            )
+            if (reply.isNotBlank()) {
+                onChunk(reply)
+            }
+            return reply
+        }
         val primary = createChatModel(PRIMARY_MODEL, ThinkingLevel.LOW, memories)
         val fallback = createChatModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, memories)
 

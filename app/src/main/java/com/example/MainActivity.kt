@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.configureAppCheck
 import com.example.ui.SkAiViewModel
+import com.example.ui.components.ApiKeySettingsDialog
 import com.example.ui.components.RiskyActionConfirmationDialog
 import com.example.ui.screens.AutomationScreen
 import com.example.ui.screens.ChatScreen
@@ -104,6 +105,11 @@ private fun SkAiApp(viewModel: SkAiViewModel) {
     var currentTab by rememberSaveable { mutableStateOf(SkTab.HUB) }
     val pendingRiskAction by viewModel.pendingRiskAction.collectAsStateWithLifecycle()
     val banner by viewModel.feedbackBanner.collectAsStateWithLifecycle()
+    val showApiKeyDialog by viewModel.showApiKeyDialog.collectAsStateWithLifecycle()
+    val personalApiKey by viewModel.personalApiKey.collectAsStateWithLifecycle()
+    val apiKeyIsTesting by viewModel.apiKeyIsTesting.collectAsStateWithLifecycle()
+    val apiKeyStatusMessage by viewModel.apiKeyStatusMessage.collectAsStateWithLifecycle()
+    val apiKeyTestSucceeded by viewModel.apiKeyTestSucceeded.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Return to Hub when pressing back from secondary tabs
@@ -178,6 +184,18 @@ private fun SkAiApp(viewModel: SkAiViewModel) {
             action = riskyAction,
             onConfirm = viewModel::confirmRiskyAction,
             onDismiss = viewModel::dismissRiskyAction,
+        )
+    }
+
+    if (showApiKeyDialog) {
+        ApiKeySettingsDialog(
+            currentKey = personalApiKey,
+            isTesting = apiKeyIsTesting,
+            statusMessage = apiKeyStatusMessage,
+            testSucceeded = apiKeyTestSucceeded,
+            onSaveAndTest = viewModel::saveAndTestApiKey,
+            onClearKey = viewModel::clearPersonalApiKey,
+            onDismiss = viewModel::dismissApiKeyDialog,
         )
     }
 }

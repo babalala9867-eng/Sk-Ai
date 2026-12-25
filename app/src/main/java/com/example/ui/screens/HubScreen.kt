@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PlayArrow
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -154,6 +157,7 @@ fun HubScreen(
     val rmsDb by viewModel.voiceManager.rmsDb.collectAsStateWithLifecycle()
     val autoSpeak by viewModel.autoSpeak.collectAsStateWithLifecycle()
     val voiceLang by viewModel.voiceLangTag.collectAsStateWithLifecycle()
+    val personalApiKey by viewModel.personalApiKey.collectAsStateWithLifecycle()
     val memoryCount = viewModel.memories.collectAsStateWithLifecycle().value.size
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -201,16 +205,67 @@ fun HubScreen(
                 .widthIn(max = 600.dp)
                 .align(Alignment.TopCenter),
         ) {
+            val isActiveStatus = isListening || isThinking || isSpeaking
+            val headerStatus = when {
+                isListening -> "اورېدل..."
+                isThinking -> "اجرا کېږي"
+                isSpeaking -> "خبرې کوي"
+                else -> "چمتو"
+            }
             SkTopHeader(
                 titlePs = "SK AI مرستیال",
-                subtitlePs = "پښتو JARVIS • $memoryCount خوندي قواعد",
-                statusLabel = when {
-                    isListening -> "اورېدل..."
-                    isThinking -> "اجرا کېږي"
-                    isSpeaking -> "خبرې کوي"
-                    else -> "چمتو"
+                subtitlePs = if (personalApiKey.isNotBlank()) {
+                    "شخصي Gemini کیلي فعاله • $memoryCount قواعد"
+                } else {
+                    "پښتو غږیز مرستیال • $memoryCount قواعد"
                 },
-                isActive = isListening || isThinking || isSpeaking,
+                statusLabel = headerStatus,
+                isActive = isActiveStatus,
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        IconButton(
+                            onClick = viewModel::openApiKeyDialog,
+                            modifier = Modifier.testTag("hub_api_key_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = "Configure Gemini API key",
+                                tint = if (personalApiKey.isNotBlank()) SkGold else SkCyanBright,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isActiveStatus) SkCyan.copy(alpha = 0.16f) else ObsidianCard,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isActiveStatus) SkCyan.copy(alpha = 0.7f) else ObsidianBorder
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isActiveStatus) SkCyan else StatusSuccess)
+                                )
+                                Text(
+                                    text = headerStatus,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isActiveStatus) SkCyanBright else TextSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                },
             )
 
             LazyColumn(
@@ -446,22 +501,48 @@ fun HubScreen(
                                 border = BorderStroke(1.dp, StatusDanger.copy(alpha = 0.5f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier.padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    SkLogoBadge(size = 34.dp, borderWidth = 1.2.dp, glowing = false)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "تېروتنه",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = StatusDanger,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        SkLogoBadge(size = 34.dp, borderWidth = 1.2.dp, glowing = false)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "تېروتنه",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = StatusDanger,
+                                            )
+                                            Text(
+                                                text = state.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextPrimary,
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = viewModel::openApiKeyDialog,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = SkGold,
+                                            contentColor = ObsidianVoid,
+                                        ),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("error_open_key_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Key,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
                                         )
+                                        Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = state.message,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextPrimary,
+                                            text = "د Gemini کیلي تنظیم",
+                                            style = MaterialTheme.typography.labelLarge,
                                         )
                                     }
                                 }
